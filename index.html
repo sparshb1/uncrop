@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uncrop</title>
+<style>
+:root{--bg:#f3f4f1;--card:#fff;--ink:#182320;--accent:#c4262e;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#141a18;--card:#1f2825;--ink:#e9efec;--accent:#ff767c;color-scheme:dark}}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:36px 20px}
+h1{font-size:clamp(44px,9vw,72px);margin:0;letter-spacing:-.04em}
+#drop{border:2px dashed var(--ink);padding:28px;margin:20px 0;background:var(--card)}
+.card{background:var(--card);padding:16px;margin-top:20px;overflow-wrap:anywhere}
+.frame{position:relative;overflow:hidden;width:fit-content;max-width:100%}
+.frame img{display:block;max-width:100%}
+.keep{position:absolute;outline:3px solid var(--accent);box-shadow:0 0 0 9999px #000a}
+button,a.save{font:inherit;color:inherit;background:none;border:1px solid;padding:6px 12px;cursor:pointer;display:inline-block;margin-top:10px}
+</style>
+</head>
+<body>
+<main>
+<h1>Uncrop</h1>
+<p>Cropping a picture in Word or PowerPoint usually only hides the edges. See what is still in your file. Nothing is uploaded.</p>
+<div id="drop">
+<label for="file">Drop a .docx, .pptx or .xlsx here, or choose one:</label><br>
+<input type="file" id="file" accept=".docx,.pptx,.xlsx"><br>
+<button id="demo">Try the sample</button>
+</div>
+<p id="status" role="status"></p>
+<div id="results"></div>
+</main>
+<script src="jszip.min.js"></script>
+<script src="uncrop.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const make = (tag, props = {}) => Object.assign(document.createElement(tag), props);
+let urls = [], latest = 0;
+async function check(file) {
+  const run = ++latest;
+  urls.forEach(URL.revokeObjectURL); urls = [];
+  $('results').replaceChildren();
+  $('status').textContent = 'Checking…';
+  try {
+    const crops = await findCrops(file);
+    if (run !== latest) return;
+    $('status').textContent = crops.length
+      ? `${crops.length} cropped picture(s) found. Red outlines show what is visible; shaded areas are still stored.`
+      : 'No supported picture crops found. This does not prove the file is safe to share.';
+    for (const c of crops) {
+      const url = URL.createObjectURL(c.blob); urls.push(url);
+      const card = make('div', { className: 'card' });
+      card.append(make('p', { textContent: `${c.name} (in ${c.part})` }));
+      if (c.previewable) {
+        const frame = make('div', { className: 'frame' });
+        const keep = make('div', { className: 'keep' });
+        Object.assign(keep.style, { left: c.l * 100 + '%', top: c.t * 100 + '%',
+          width: Math.max(0, 1 - c.l - c.r) * 100 + '%', height: Math.max(0, 1 - c.t - c.b) * 100 + '%' });
+        const reveal = make('button', { textContent: 'Show without shading' });
+        reveal.onclick = () => { keep.hidden = !keep.hidden; reveal.textContent = keep.hidden ? 'Show crop outline' : 'Show without shading'; };
+        frame.append(make('img', { src: url, alt: 'Full stored picture' }), keep);
+        card.append(frame, reveal, ' ');
+      } else card.append(make('p', { textContent: 'This image format cannot be previewed here.' }));
+      card.append(make('a', { className: 'save', href: url, download: c.name, textContent: 'Save full picture' }));
+      $('results').append(card);
+    }
+  } catch { if (run === latest) $('status').textContent = 'Could not read this file. Use an unprotected .docx, .pptx or .xlsx.'; }
+}
+$('file').onchange = e => e.target.files[0] && check(e.target.files[0]);
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer.files[0]) check(e.dataTransfer.files[0]); });
+$('demo').onclick = async () => {
+  try {
+    const response = await fetch('sample.docx');
+    if (!response.ok) throw new Error();
+    check(await response.blob());
+  } catch { $('status').textContent = 'Choose sample.docx with the file button. The shortcut needs the hosted page.'; }
+};
+</script>
+</body>
+</html>
